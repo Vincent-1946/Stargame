@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>별똥별 잡기 (20초)</title>
+  <style>
+    :root{
+      --bg1:#0f1126; /* night */
+      --bg2:#1b1f4a; /* deep */
+      --ui:#ffeaa7;  /* soft yellow */
+      --acc:#ffcf4d; /* star */
+      --pink:#ff9ecf;
+      --mint:#8ef8d8;
+      --shadow:#0b0d1a;
+    }
+
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; margin:0; }
+    body{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      color:#f8f8ff;
+      background:
+        radial-gradient(60vmax 60vmax at 20% 15%, rgba(255,255,255,.04), transparent 50%),
+        radial-gradient(80vmax 80vmax at 80% 0%, rgba(255,255,255,.04), transparent 50%),
+        linear-gradient(180deg, var(--bg2), var(--bg1));
+      overflow:hidden;
+    }
+
+    /* HUD */
+    .hud{
+      position:fixed; inset:12px 12px auto 12px; z-index:5;
+      display:flex; gap:8px; align-items:center; justify-content:space-between;
+      background: rgba(15,17,38,.6);
+      border:2px solid #2a2e68; border-radius:14px; padding:10px 14px;
+      box-shadow:0 4px 0 var(--shadow);
+      image-rendering: pixelated; /* give a subtle pixel vibe */
+    }
+    .hud .pill{ display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:10px; background:#1a1e3f; border:1px solid #313776; }
+    .hud .label{ opacity:.8; font-size:12px; letter-spacing:.5px; }
+    .hud .value{ font-size:18px; font-weight:700; color:var(--ui); text-shadow:0 1px 0 #000; }
+    .btn{ cursor:pointer; user-select:none; border:none; font-weight:700; padding:8px 12px; border-radius:12px; background:var(--pink); color:#1f1230; box-shadow:0 3px 0 #ab5d84; }
+    .btn:disabled{ opacity:.6; cursor:not-allowed; }
+
+    /* Playfield */
+    .field{
+      position:fixed; inset:0; overflow:hidden; isolation:isolate;
+    }
+
+    /* Decorative twinkle dots (background stars) */
+    .twinkle{ position:absolute; width:2px; height:2px; background:rgba(255,255,255,.65); border-radius:1px; filter:drop-shadow(0 0 2px rgba(255,255,255,.7)); }
+
+    /* Falling star (pixel-ish) */
+    .star{
+      position:absolute; top:-16px; width:12px; height:12px;
+      background: var(--acc);
+      border-radius:2px; /* rounded pixels */
+      box-shadow:
+        0 0 0 1px #E6B43A inset,
+        0 0 6px 2px rgba(255,207,77,.6);
+      transform: translate3d(0,0,0);
+      will-change: transform, top, left;
+      cursor: pointer;
+      image-rendering: pixelated;
+    }
+    /* add little sparkle tail */
+    .star::after{
+      content:""; position:absolute; right:100%; top:50%; width:8px; height:2px; margin-top:-1px;
+      background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,219,120,.9));
+      border-radius:2px;
+    }
+
+    /* Wish text */
+    .wish{
+      position:absolute; z-index:6; pointer-events:none; color:#fff;
+      font-size:14px; font-weight:800; text-shadow:0 1px 0 #000, 0 0 6px rgba(255,255,255,.5);
+      animation: rise 700ms ease-out forwards;
+      filter: drop-shadow(0 2px 0 #000);
+    }
+    @keyframes rise{ from{ opacity:0; transform:translate(-50%, 8px) scale(.9);} 20%{opacity:1;} to{ opacity:0; transform:translate(-50%, -22px) scale(1);} }
+
+    /* Overlays */
+    .overlay{
+      position:fixed; inset:0; display:grid; place-items:center; background:rgba(10,12,28,.6);
+      z-index:10; backdrop-filter: blur(2px);
+    }
+    .panel{
+      background:#121536; border:2px solid #2a2e68; border-radius:18px; padding:22px 20px; text-align:center;
+      box-shadow:0 6px 0 var(--shadow);
+    }
+    .title{ font-size:20px; margin:0 0 6px; color:var(--mint); }
+    .subtitle{ opacity:.8; margin:0 0 14px; }
+    .big{ font-size:32px; color:var(--ui); margin:10px 0; text-shadow:0 2px 0 #000; }
+
+    /* Tiny helper badge bottom-right */
+    .hint{
+      position:fixed; right:10px; bottom:10px; opacity:.5; font-size:12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud" role="status" aria-live="polite">
+    <div class="pill" id="scorePill"><span class="label">SCORE</span><span class="value" id="score">0</span></div>
+    <div class="pill" id="timePill"><span class="label">TIME</span><span class="value" id="time">20.0</span>s</div>
+    <button class="btn" id="startBtn" aria-label="게임 시작">START</button>
+  </div>
+
+  <div class="field" id="field" aria-label="게임 화면"></div>
+
+  <div class="overlay" id="startOverlay">
+    <div class="panel">
+      <h1 class="title">별똥별 잡기 ✨</h1>
+      <p class="subtitle">20초 안에 떨어지는 별을 클릭(탭)해서 점수를 얻어보세요!</p>
+      <button class="btn" id="overlayStart">게임 시작</button>
+    </div>
+  </div>
+
+  <div class="hint">귀엽고 심플한 도트 스타일 · Made with HTML/CSS/JS only</div>
+
+  <script>
+  (()=>{
+    const field = document.getElementById('field');
+    const scoreEl = document.getElementById('score');
+    const timeEl  = document.getElementById('time');
+    const startBtn = document.getElementById('startBtn');
+    const startOverlay = document.getElementById('startOverlay');
+    const overlayStart = document.getElementById('overlayStart');
+
+    let score = 0;
+    let timeLeft = 20.0; // seconds
+    let running = false;
+    let spawnTimer = null;
+    let tickTimer = null;
+
+    // Create some background twinkles for vibe
+    function seedTwinkles(n=80){
+      const rect = field.getBoundingClientRect();
+      for(let i=0;i<n;i++){
+        const t = document.createElement('div');
+        t.className = 'twinkle';
+        t.style.left = Math.random()*rect.width + 'px';
+        t.style.top  = Math.random()*rect.height + 'px';
+        t.style.opacity = String(0.3 + Math.random()*0.7);
+        field.appendChild(t);
+      }
+    }
+    seedTwinkles();
+
+    function startGame(){
+      if(running) return;
+      // Reset
+      score = 0; timeLeft = 20.0; updateHUD();
+      running = true;
+      startOverlay.style.display = 'none';
+      startBtn.disabled = true;
+
+      // Timers
+      tickTimer = setInterval(()=>{
+        timeLeft = Math.max(0, +(timeLeft - 0.1).toFixed(1));
+        updateHUD();
+        if(timeLeft <= 0){ endGame(); }
+      }, 100);
+
+      // Start spawning
+      scheduleSpawn();
+    }
+
+    function endGame(){
+      running = false;
+      clearInterval(tickTimer); tickTimer = null;
+      clearTimeout(spawnTimer); spawnTimer = null;
+      // Remove remaining stars gradually
+      document.querySelectorAll('.star').forEach(s=>s.remove());
+
+      // Show result overlay
+      const ov = document.createElement('div');
+      ov.className = 'overlay'; ov.id = 'endOverlay';
+      ov.innerHTML = `<div class="panel">
+        <h2 class="title">시간 종료! ⏳</h2>
+        <div class="subtitle">최종 점수</div>
+        <div class="big">${score}</div>
+        <button class="btn" id="restart">다시 하기</button>
+      </div>`;
+      document.body.appendChild(ov);
+      document.getElementById('restart').addEventListener('click', ()=>{
+        ov.remove(); startGame();
+      });
+      startBtn.disabled = false;
+    }
+
+    function updateHUD(){
+      scoreEl.textContent = String(score);
+      timeEl.textContent = timeLeft.toFixed(1);
+    }
+
+    function scheduleSpawn(){
+      if(!running) return;
+      const delay = 260 + Math.random()*340; // 0.26s ~ 0.6s
+      spawnTimer = setTimeout(()=>{ spawnStar(); scheduleSpawn(); }, delay);
+    }
+
+    function spawnStar(){
+      const rect = field.getBoundingClientRect();
+      const star = document.createElement('div');
+      star.className = 'star';
+      const size = 10 + Math.floor(Math.random()*6); // 10~15px
+      star.style.width = size + 'px';
+      star.style.height = size + 'px';
+
+      const x = Math.max(6, Math.random()*(rect.width - (size+6)));
+      star.style.left = x + 'px';
+      star.style.top  = (-20 - Math.random()*30) + 'px';
+
+      // Fall duration based on size (bigger = faster)
+      const base = 3500; // ms
+      const speed = base - (size*120) - Math.random()*600; // 2.2s ~ 3.5s
+
+      field.appendChild(star);
+
+      let startTime = null;
+      function anim(t){
+        if(!startTime) startTime = t;
+        const dt = t - startTime;
+        const progress = Math.min(1, dt/speed);
+        const y = progress * (rect.height + 40);
+        star.style.transform = `translateY(${y}px)`;
+        if(progress < 1 && running){
+          requestAnimationFrame(anim);
+        }else{
+          star.remove();
+        }
+      }
+      requestAnimationFrame(anim);
+
+      star.addEventListener('pointerdown', (ev)=>{
+        if(!running) return;
+        ev.stopPropagation();
+        // score
+        score += 1; updateHUD();
+        // wish text near click
+        showWish(ev.clientX, ev.clientY);
+        // pop effect
+        star.style.transition = 'transform 120ms ease, opacity 120ms ease';
+        const current = star.style.transform || 'translateY(0)';
+        star.style.transform = current + ' scale(1.4)';
+        star.style.opacity = '0';
+        setTimeout(()=>star.remove(), 120);
+      }, {passive:true});
+    }
+
+    function showWish(x,y){
+      const w = document.createElement('div');
+      w.className = 'wish';
+      w.textContent = 'Make a wish!';
+      // position relative to viewport
+      w.style.left = x + 'px';
+      w.style.top  = y + 'px';
+      field.appendChild(w);
+      setTimeout(()=> w.remove(), 720);
+    }
+
+    // Controls
+    startBtn.addEventListener('click', startGame);
+    overlayStart.addEventListener('click', ()=>{
+      startOverlay.remove();
+      startGame();
+    });
+
+    // Keyboard accessibility: Space/Enter to start, during game space is ignored
+    window.addEventListener('keydown', (e)=>{
+      if((e.code==='Space' || e.code==='Enter') && !running){
+        e.preventDefault(); startGame();
+      }
+    });
+
+    // Prevent context menu on rapid taps
+    window.addEventListener('contextmenu', e=> e.preventDefault());
+  })();
+  </script>
+</body>
+</html>
